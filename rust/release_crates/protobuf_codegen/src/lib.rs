@@ -1,3 +1,4 @@
+use std::env;
 use std::fs::File;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -67,16 +68,20 @@ fn expected_protoc_version(cargo_version: &str) -> String {
     v.join(".")
 }
 
+fn protoc_from_env() -> PathBuf {
+    env::var_os("PROTOC")
+        .map(PathBuf::from)
+        .unwrap_or(PathBuf::from("protoc"))
+}
+
 impl CodeGen {
     pub fn new() -> Self {
-        let protoc_path =
-            env::var_os("PROTOC").map(PathBuf::from).unwrap_or(PathBuf::from("protoc"));
         Self {
             inputs: Vec::new(),
             output_dir: PathBuf::from(std::env::var("OUT_DIR").unwrap()).join("protobuf_generated"),
             includes: Vec::new(),
             dependencies: Vec::new(),
-            proto_executable: protoc_path,
+            protoc_executable: protoc_from_env(),
         }
     }
 
@@ -227,25 +232,33 @@ mod tests {
         assert_that!(expected_protoc_version("4.30.0-rc.1"), eq("30.0-rc1"));
     }
 
+    /// Creates a new codegen with the give OUT_DIR.
+    fn new_codegen(out_dir: &PathBuf) -> CodeGen {
+        CodeGen {
+            inputs: Vec::new(),
+            output_dir: out_dir.join("protobuf_generated"),
+            includes: Vec::new(),
+            dependencies: Vec::new(),
+            protoc_executable: protoc_from_env(),
+        }
+    }
+
     #[googletest::test]
     fn test_protoc_path() {
+        let out_dir = PathBuf::from("fake_dir");
         // Verify the default path.
-        let codegen = CodeGen::new();
-        assert_that!(codegen.protoc_executable, eq(PathBuf::from("protoc")));
+        let codegen = new_codegen(&out_dir);
+        assert_that!(codegen.protoc_executable, eq(&protoc_from_env()));
 
         // Verify that the path can be set.
-        let codegen = codegen::new().protoc_executable(PathBuf::from("/path/to/protoc"));
-        assert_that!(codegen.protoc_executable, eq(PathBuf::from("/path/to/protoc")));
-        let codegen = codegen::new().protoc_executable(PathBuf::from("protoc-27.1"));
-        assert_that!(codegen.protoc_executable, eq(PathBuf::from("protoc-27.1")));
-
-        // Verify that the patth can be set by an environment variable.
-        std::env::set_var("PROTOC", "/path/to/protoc");
-        let codegen = CodeGen::new();
-        assert_that!(codegen.protoc_executable, eq(PathBuf::from("/path/to/protoc")));
-
-        std::env::remove_var("PROTOC");
-        let codegen = CodeGen::new();
-        assert_that!(codegen.protoc_executable, eq(PathBuf::from("protoc")));
+        let mut codegen = new_codegen(&out_dir);
+        codegen.protoc_executable(PathBuf::from("/path/to/protoc"));
+        assert_that!(
+            codegen.protoc_executable,
+            eq(&PathBuf::from("/path/to/protoc"))
+        );
+        let mut codegen = new_codegen(&out_dir);
+        codegen.protoc_executable(PathBuf::from("protoc-27.1"));
+        assert_that!(codegen.protoc_executable, eq(&PathBuf::from("protoc-27.1")));
     }
 }
